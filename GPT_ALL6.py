@@ -9,7 +9,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QPixmap, QImage
 from PyQt5.QtCore import Qt
-from urllib.request import urlopen
+from duogpt_safety import download_generated_image, plain_qt_text
 
 # muse code file imports
 from image_saver import ImageSaver
@@ -18,9 +18,9 @@ from api_key_manager import APIKeyManager
 
 # main
 class OpenAIGUI(QMainWindow, ImageSaver):
-    def __init__(self):
+    def __init__(self, api_key=None):
         super().__init__()
-        self.api_key_manager = APIKeyManager(self)
+        self.api_key_manager = APIKeyManager(self, api_key=api_key)
         self.initUI()
         self.encoded_image = None  # Attribute to store the base64 encoded image
         self.image_analysis_result = None  # Attribute to store image analysis result
@@ -136,15 +136,15 @@ class OpenAIGUI(QMainWindow, ImageSaver):
             "max_tokens": 1000
         }
         try:
-            response = requests.post(CHAT_API_ENDPOINT, headers=headers, json=payload)
+            response = requests.post(CHAT_API_ENDPOINT, headers=headers, json=payload, timeout=60, allow_redirects=False)
             if response.status_code == 200 and 'choices' in response.json():
                 description = response.json()['choices'][0]['message']['content']
-                self.response_text.append(description + "\n\n")
+                self.append_response(description + "\n\n")
                 self.image_analysis_result = description
             else:
-                self.response_text.append("Failed to analyze the image.\n\n")
+                self.append_response("Failed to analyze the image.\n\n")
         except Exception as e:
-            self.response_text.append(f"An error occurred: {e}\n\n")
+            self.append_response("Provider request failed.")
 
     def generate_dalle_image(self):
         # Ensure the API key is set (assuming self.api_key_manager is your APIKeyManager instance)
@@ -153,20 +153,21 @@ class OpenAIGUI(QMainWindow, ImageSaver):
             return
 
         # Explicitly set the API key (optional if APIKeyManager already does this)
-        openai.api_key = self.api_key_manager.api_key
+
         prompt, size, quality = self.prompt_entry.text(), self.size_dropdown.currentText(), self.quality_dropdown.currentText()
         try:
-            response = openai.Image.create(model="dall-e-3", prompt=prompt, size=size, quality=quality, n=1)
+            with openai.OpenAI(api_key=self.api_key_manager.api_key, timeout=60) as client:
+                response = client.images.generate(model="dall-e-3", prompt=prompt, size=size, quality=quality, n=1)
             if response.data:
                 self.display_dalle_image(response.data[0].url, self.generated_image_label)
             else:
                 self.append_response("Failed to generate image or no data returned.")
         except Exception as e:
-            self.append_response(f"An error occurred: {e}")
+            self.append_response("Provider request failed.")
 
     def display_dalle_image(self, image_url, image_label):
         try:
-            image_data = urlopen(image_url).read()
+            image_data = download_generated_image(image_url)
             image = QImage()
             if image.loadFromData(image_data):
                 pixmap = QPixmap.fromImage(image).scaled(200, 200, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -174,10 +175,10 @@ class OpenAIGUI(QMainWindow, ImageSaver):
             else:
                 self.append_response("Failed to load image data.")
         except Exception as e:
-            self.append_response(f"Failed to display image: {e}")
+            self.append_response("Failed to display generated image.")
 
     def append_response(self, message):
-        self.response_text.append(f"{message}\n\n")
+        self.response_text.append(plain_qt_text(f"{message}\n\n"))
 
     def chat_with_gpt(self):
         prompt = self.prompt_entry.text()
@@ -189,11 +190,11 @@ class OpenAIGUI(QMainWindow, ImageSaver):
         payload = {"model": model, "messages": chat_history, "max_tokens": 2000}
 
         try:
-            response = requests.post(CHAT_API_ENDPOINT, headers=headers, json=payload).json()
+            response = requests.post(CHAT_API_ENDPOINT, headers=headers, json=payload, timeout=60, allow_redirects=False).json()
             chat_response = response.get('choices', [{}])[0].get('message', {}).get('content', "Failed to get a response.")
-            self.response_text.append(f"{chat_response}\n\n")
+            self.append_response(f"{chat_response}\n\n")
         except Exception as e:
-            self.response_text.append(f"An error occurred: {e}\n\n")
+            self.append_response("Provider request failed.")
 
 def main():
     app = QApplication(sys.argv)

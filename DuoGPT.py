@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import simpledialog, scrolledtext, messagebox, filedialog, ttk
 from tkinter import PhotoImage, Menu
 import requests
+from duogpt_safety import load_api_key, download_generated_image, plain_qt_text, safe_spreadsheet_cell
 import json
 import threading
 import re
@@ -188,7 +189,6 @@ class ChatGPTConvoApp:
                 messagebox.showerror("Error", "API key is required to proceed.")
                 root.quit()
                 return
-            self.save_api_key(self.api_key)
 
         global HEADERS
         HEADERS = {
@@ -349,15 +349,7 @@ class ChatGPTConvoApp:
         self.root.bind("<Control-a>", lambda event: self.analyze_text())
 
     def load_api_key(self):
-        if os.path.exists(API_KEY_FILE):
-            with open(API_KEY_FILE, 'r') as file:
-                data = json.load(file)
-                return data.get('api_key')
-        return None
-
-    def save_api_key(self, api_key):
-        with open(API_KEY_FILE, 'w') as file:
-            json.dump({'api_key': api_key}, file)
+        return load_api_key(API_KEY_FILE)
 
     def ask_api_key(self):
         return simpledialog.askstring("API Key", "Please enter your OpenAI API key:", show='*')
@@ -446,11 +438,11 @@ class ChatGPTConvoApp:
                 "messages": [{"role": "system", "content": preset_prompt}] + messages
             }
             try:
-                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
                 response.raise_for_status()
                 response_data = response.json()
                 if "choices" not in response_data:
-                    error_message = response_data.get("error", {}).get("message", "Unknown error")
+                    error_message = "Provider returned an unexpected response."
                     print(f"Error from OpenAI API: {error_message}")
                     return f"Error: {error_message}"
 
@@ -458,7 +450,7 @@ class ChatGPTConvoApp:
                 return content
 
             except requests.RequestException as e:
-                print(f"Request error: {e}")
+                print("Provider request failed.")
                 return f"Error: Unable to communicate with the OpenAI API."
         else:
             data = {
@@ -466,11 +458,11 @@ class ChatGPTConvoApp:
                 "messages": [{"role": "system", "content": preset_prompt}] + messages
             }
             try:
-                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
                 response.raise_for_status()
                 response_data = response.json()
                 if "choices" not in response_data:
-                    error_message = response_data.get("error", {}).get("message", "Unknown error")
+                    error_message = "Provider returned an unexpected response."
                     print(f"Error from OpenAI API: {error_message}")
                     return f"Error: {error_message}"
 
@@ -478,7 +470,7 @@ class ChatGPTConvoApp:
                 return content
 
             except requests.RequestException as e:
-                print(f"Request error: {e}")
+                print("Provider request failed.")
                 return f"Error: Unable to communicate with the OpenAI API."
 
     def ask_dalle(self, prompt):
@@ -488,11 +480,11 @@ class ChatGPTConvoApp:
             "size": "1024x1024"
         }
         try:
-            response = requests.post(DALLE3_API_URL, headers=HEADERS, json=data)
+            response = requests.post(DALLE3_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "data" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from DALL-E API: {error_message}")
                 return f"Error: {error_message}"
 
@@ -500,36 +492,22 @@ class ChatGPTConvoApp:
             return image_url
 
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
             return f"Error: Unable to communicate with the DALL-E API."
 
     def display_image(self, chat_box, url):
         try:
-            response = requests.get(url)
-            response.raise_for_status()
-            img_data = response.content
+            img_data = download_generated_image(url)
             img = Image.open(BytesIO(img_data))
             img.thumbnail((300, 300))
             photo = ImageTk.PhotoImage(img)
             chat_box.image_create(tk.END, image=photo)
             chat_box.images.append(photo)  # Keep a reference to avoid garbage collection
         except Exception as e:
-            print(f"Failed to load image from {url}: {e}")
+            print("Failed to load generated image.")
 
     def insert_message_with_image(self, chat_box, message, tag):
-        image_url_pattern = re.compile(r'(https?://\S+\.(?:jpg|jpeg|png|gif))')
-        image_urls = image_url_pattern.findall(message)
-
-        if image_urls:
-            parts = image_url_pattern.split(message)
-            for part in parts:
-                if image_url_pattern.match(part):
-                    # Display image
-                    self.display_image(chat_box, part)
-                else:
-                    chat_box.insert(tk.END, part, tag)
-        else:
-            chat_box.insert(tk.END, message, tag)
+        chat_box.insert(tk.END, message, tag)
 
     def organize_convo(self):
         thread = threading.Thread(target=self._organize_convo_thread)
@@ -562,11 +540,11 @@ class ChatGPTConvoApp:
         }
 
         try:
-            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "choices" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from OpenAI API: {error_message}")
                 return f"Error: {error_message}", []
 
@@ -578,7 +556,7 @@ class ChatGPTConvoApp:
             return organized_text, code_snippets
 
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
             return f"Error: Unable to communicate with the OpenAI API.", []
 
     def create_code_zip(self, code_snippets):
@@ -617,9 +595,7 @@ class ChatGPTConvoApp:
         zip_buffer = BytesIO()
         with zipfile.ZipFile(zip_buffer, 'a', zipfile.ZIP_DEFLATED) as zip_file:
             for i, url in enumerate(image_urls, 1):
-                response = requests.get(url)
-                response.raise_for_status()
-                img_data = response.content
+                img_data = download_generated_image(url)
                 file_name = f"image_{i}.jpg"
                 zip_file.writestr(file_name, img_data)
 
@@ -644,11 +620,11 @@ class ChatGPTConvoApp:
         }
 
         try:
-            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "choices" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from OpenAI API: {error_message}")
                 return
 
@@ -660,7 +636,7 @@ class ChatGPTConvoApp:
             self.save_spreadsheet(df)
 
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
 
     def extract_posts_from_text(self, text):
         # Extract post content from the organized text
@@ -673,7 +649,7 @@ class ChatGPTConvoApp:
                                                  filetypes=[("Excel files", "*.xlsx"), ("All files", "*.*")])
         if not file_path:
             return
-        df.to_excel(file_path, index=False)
+        df.map(safe_spreadsheet_cell).to_excel(file_path, index=False)
 
     def download_organized_convo(self, organized_text):
         file_path = filedialog.asksaveasfilename(defaultextension=".txt",
@@ -711,17 +687,17 @@ class ChatGPTConvoApp:
                 "messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": message}]
             }
             try:
-                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
                 response.raise_for_status()
                 response_data = response.json()
                 if "choices" not in response_data:
-                    error_message = response_data.get("error", {}).get("message", "Unknown error")
+                    error_message = "Provider returned an unexpected response."
                     print(f"Error from OpenAI API: {error_message}")
                     response = f"Error: {error_message}"
                 else:
                     response = response_data["choices"][0]["message"]["content"]
             except requests.RequestException as e:
-                print(f"Request error: {e}")
+                print("Provider request failed.")
                 response = "Error: Unable to communicate with the OpenAI API."
 
         self.solo_chat_box.delete("1.0", "end-1c")
