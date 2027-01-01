@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import scrolledtext
 import requests
+from duogpt_safety import load_api_key
 import json
 import openai
 import threading
@@ -14,7 +15,7 @@ from fuzzywuzzy import fuzz
 API_URL = "https://api.openai.com/v1/chat/completions"
 
 HEADERS = {
-    "Authorization": "Bearer YOUR_API_KEY_HERE",
+    "Authorization": "Bearer " + (load_api_key() or ""),
     "Content-Type": "application/json"
 }
 
@@ -126,7 +127,7 @@ class ChatGPTConvoApp:
 
         try:
             # Send request to OpenAI API
-            response = requests.post(API_URL, headers=HEADERS, json=data)
+            response = requests.post(API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()  # Raise an exception for HTTP errors
 
             response_data = response.json()
@@ -145,7 +146,7 @@ class ChatGPTConvoApp:
             while retries > 0 and any(self.is_similar_response(content, msg["content"]) for msg in self.messages):
                 modified_prompt = prompt + " Think differently or come up with a unique approach."
                 data["messages"][-1]["content"] = modified_prompt  # Update the prompt in the data
-                response = requests.post(API_URL, headers=HEADERS, json=data)  # Re-send request
+                response = requests.post(API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)  # Re-send request
                 response.raise_for_status()
 
                 response_data = response.json()

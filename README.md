@@ -18,7 +18,7 @@ A versatile application that integrates OpenAI's GPT models and DALL-E for enhan
 - Engage in one-on-one conversations with GPT models for personalized assistance, using various models including GPT-3.5-turbo, GPT-4, GPT-4-turbo, and DALL-E.
 
 ### Advanced Features
-- **API Key Management**: Securely save and load your OpenAI API key.
+- **API Key Management**: Use a session-only OpenAI API key or environment variable.
 - **Conversation Control**: Start, pause, interject, and stop conversations with ease.
 - **Autostop Mode**: Set the number of message exchanges before autostop.
 - **Contextual Right-Click Menu**: Quickly copy, cut, paste, and analyze text within the conversation.
@@ -28,7 +28,7 @@ A versatile application that integrates OpenAI's GPT models and DALL-E for enhan
 ## Getting Started
 
 ### Prerequisites
-- Python 3.8 or higher
+- Python 3.12 (tested for the maintenance candidate)
 - Required Python packages: `tkinter`, `requests`, `json`, `threading`, `re`, `zipfile`, `os`, `pandas`, `io`, `PIL`, `subprocess`
 - OpenAI API key
 
@@ -41,7 +41,7 @@ A versatile application that integrates OpenAI's GPT models and DALL-E for enhan
 
 2. Install the required packages:
     ```bash
-    pip install openai requests pandas pillow fuzzywuzzy
+    pip install -r requirements.txt
     ```
 
 3. Run the application:
@@ -73,7 +73,7 @@ A versatile application that integrates OpenAI's GPT models and DALL-E for enhan
 - **Save Convo**: Click "Save Convo" to save the entire conversation to a text file.
 
 ### Advanced Configuration
-- **API Key Management**: The application will prompt for the API key on the first run. The key will be saved securely for future sessions.
+- **API Key Management**: Set OPENAI_API_KEY in your environment or enter it for this session. New keys are never saved to disk. Existing api_key.json files are read for compatibility only; move or delete your own legacy file when no longer needed, and rotate any key that was committed. Model-written links are displayed as text, not automatically fetched. Image downloads accept only HTTPS provider media URLs and never send the API credential.
 - **Right-Click Menu**: Right-click on the conversation box to access options for copying, cutting, pasting, and analyzing text.
 
 ```

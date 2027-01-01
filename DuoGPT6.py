@@ -2,6 +2,7 @@ import sys
 import json
 import os
 import requests
+from duogpt_safety import load_api_key, download_generated_image, plain_qt_text, safe_spreadsheet_cell
 import re
 import threading
 import zipfile
@@ -13,6 +14,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtGui import QPixmap, QImage
 from PyQt5.QtCore import Qt, QMetaObject, Q_ARG
 from PIL import Image
+from GPT_ALL6 import OpenAIGUI
 from teams import TEAMS  # Import teams from the teams.py module
 
 # OpenAI setup
@@ -37,16 +39,16 @@ class GPTALL:
             "messages": [{"role": "system", "content": "You are a helpful assistant."}, {"role": "user", "content": prompt}]
         }
         try:
-            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "choices" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from OpenAI API: {error_message}")
                 return f"Error: {error_message}"
             return response_data["choices"][0]["message"]["content"]
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
             return "Error: Unable to communicate with the OpenAI API."
 
     def generate_image(self, prompt):
@@ -57,17 +59,17 @@ class GPTALL:
             "size": "1024x1024"
         }
         try:
-            response = requests.post(DALLE3_API_URL, headers=HEADERS, json=data)
+            response = requests.post(DALLE3_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "data" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from DALL-E API: {error_message}")
                 return f"Error: {error_message}"
             image_url = response_data["data"][0]["url"]
             return image_url
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
             return "Error: Unable to communicate with the DALL-E API."
 
 class ChatGPTConvoApp(QWidget):
@@ -80,7 +82,6 @@ class ChatGPTConvoApp(QWidget):
             if not self.api_key:
                 QMessageBox.critical(self, "Error", "API key is required to proceed.")
                 sys.exit()
-            self.save_api_key(self.api_key)
 
         global HEADERS
         HEADERS = {
@@ -184,7 +185,7 @@ class ChatGPTConvoApp(QWidget):
         # Add GPT-ALL6 column
         self.gpt_all6_layout = QVBoxLayout()
         self.gpt_all6_frame = QFrame()
-        self.gpt_all6_ui = OpenAIGUI()  # Create an instance of the imported class
+        self.gpt_all6_ui = OpenAIGUI(api_key=self.api_key)  # Create an instance of the imported class
         self.gpt_all6_frame.setLayout(self.gpt_all6_ui.centralWidget().layout())  # Use its layout
 
         self.gpt_all6_layout.addWidget(self.gpt_all6_frame)
@@ -193,15 +194,7 @@ class ChatGPTConvoApp(QWidget):
         self.setLayout(main_layout)
 
     def load_api_key(self):
-        if os.path.exists(API_KEY_FILE):
-            with open(API_KEY_FILE, 'r') as file:
-                data = json.load(file)
-                return data.get('api_key')
-        return None
-
-    def save_api_key(self, api_key):
-        with open(API_KEY_FILE, 'w') as file:
-            json.dump({'api_key': api_key}, file)
+        return load_api_key(API_KEY_FILE)
 
     def ask_api_key(self):
         api_key, ok = QInputDialog.getText(self, "API Key", "Please enter your OpenAI API key:", QLineEdit.Password)
@@ -230,7 +223,7 @@ class ChatGPTConvoApp(QWidget):
         self.status_bar.showMessage("Conversation started")
 
     def update_convo_box(self, message):
-        QMetaObject.invokeMethod(self.convo_box, "append", Q_ARG(str, message))
+        QMetaObject.invokeMethod(self.convo_box, "append", Q_ARG(str, plain_qt_text(message)))
 
     def pause_convo(self):
         self.paused = True
@@ -299,11 +292,11 @@ class ChatGPTConvoApp(QWidget):
                 "messages": [{"role": "system", "content": preset_prompt}] + messages
             }
             try:
-                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+                response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
                 response.raise_for_status()
                 response_data = response.json()
                 if "choices" not in response_data:
-                    error_message = response_data.get("error", {}).get("message", "Unknown error")
+                    error_message = "Provider returned an unexpected response."
                     print(f"Error from OpenAI API: {error_message}")
                     return f"Error: {error_message}"
 
@@ -311,7 +304,7 @@ class ChatGPTConvoApp(QWidget):
                 return content
 
             except requests.RequestException as e:
-                print(f"Request error: {e}")
+                print("Provider request failed.")
                 return f"Error: Unable to communicate with the OpenAI API."
 
     def ask_dalle(self, prompt):
@@ -322,11 +315,11 @@ class ChatGPTConvoApp(QWidget):
             "size": "1024x1024"
         }
         try:
-            response = requests.post(DALLE3_API_URL, headers=HEADERS, json=data)
+            response = requests.post(DALLE3_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "data" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from DALL-E API: {error_message}")
                 return f"Error: {error_message}"
 
@@ -334,28 +327,24 @@ class ChatGPTConvoApp(QWidget):
             return image_url
 
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
             return f"Error: Unable to communicate with the DALL-E API."
 
     def save_image_locally(self, image_url, prompt):
         try:
-            response = requests.get(image_url)
-            response.raise_for_status()
-            image_data = response.content
+            image_data = download_generated_image(image_url)
             file_name = re.sub(r'\W+', '_', prompt) + ".png"
             file_path = os.path.join(os.getcwd(), file_name)
             with open(file_path, 'wb') as image_file:
                 image_file.write(image_data)
             return file_path
         except Exception as e:
-            print(f"Failed to save image: {e}")
+            print("Failed to save generated image.")
             return None
 
     def display_image(self, chat_box, url):
         try:
-            response = requests.get(url, headers=HEADERS)
-            response.raise_for_status()
-            img_data = response.content
+            img_data = download_generated_image(url)
             img = QImage()
             img.loadFromData(img_data)
             pixmap = QPixmap(img)
@@ -365,22 +354,10 @@ class ChatGPTConvoApp(QWidget):
             cursor.insertImage(pixmap)
             chat_box.setTextCursor(cursor)
         except Exception as e:
-            print(f"Failed to load image from {url}: {e}")
+            print("Failed to load generated image.")
 
     def insert_message_with_image(self, chat_box, message, tag):
-        image_url_pattern = re.compile(r'(https?://\S+\.(?:jpg|jpeg|png|gif))')
-        image_urls = image_url_pattern.findall(message)
-
-        if image_urls:
-            parts = image_url_pattern.split(message)
-            for part in parts:
-                if image_url_pattern.match(part):
-                    # Display image
-                    self.display_image(chat_box, part)
-                else:
-                    self.update_convo_box(part)
-        else:
-            self.update_convo_box(message)
+        self.update_convo_box(message)
 
     def organize_convo(self):
         self.status_bar.showMessage("Organizing conversation...")
@@ -421,11 +398,11 @@ class ChatGPTConvoApp(QWidget):
         }
 
         try:
-            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "choices" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from OpenAI API: {error_message}")
                 return f"Error: {error_message}", []
 
@@ -437,7 +414,7 @@ class ChatGPTConvoApp(QWidget):
             return organized_text, code_snippets
 
         except requests.RequestException as e:
-            print(f"Request error: {e}")
+            print("Provider request failed.")
             return f"Error: Unable to communicate with the OpenAI API.", []
 
     def create_code_zip(self, code_snippets):
@@ -480,9 +457,7 @@ class ChatGPTConvoApp(QWidget):
             zip_buffer = BytesIO()
             with zipfile.ZipFile(zip_buffer, 'a', zipfile.ZIP_DEFLATED) as zip_file:
                 for i, url in enumerate(image_urls, 1):
-                    response = requests.get(url, headers=HEADERS)
-                    response.raise_for_status()
-                    img_data = response.content
+                    img_data = download_generated_image(url)
                     file_name = f"image_{i}.jpg"
                     zip_file.writestr(file_name, img_data)
 
@@ -509,11 +484,11 @@ class ChatGPTConvoApp(QWidget):
         }
 
         try:
-            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data)
+            response = requests.post(CHAT_API_URL, headers=HEADERS, json=data, timeout=60, allow_redirects=False)
             response.raise_for_status()
             response_data = response.json()
             if "choices" not in response_data:
-                error_message = response_data.get("error", {}).get("message", "Unknown error")
+                error_message = "Provider returned an unexpected response."
                 print(f"Error from OpenAI API: {error_message}")
                 return
 
@@ -539,7 +514,7 @@ class ChatGPTConvoApp(QWidget):
         if not file_path:
             return
         try:
-            df.to_excel(file_path, index=False)
+            df.map(safe_spreadsheet_cell).to_excel(file_path, index=False)
         except Exception as e:
             self.update_convo_box(f"Failed to save spreadsheet: {e}")
             self.status_bar.showMessage("Failed to save spreadsheet", 5000)
